@@ -38,7 +38,7 @@ Paste a public profile → it renders like Steam's profile header (name, avatar,
 | Showcases (stretch) | public profile HTML (`steamcommunity.com/profiles/<id>/?l=english`); `GetProfileCustomization` only gives type numbers and order | verified 21 Nov, see `reference/html/SHOWCASES.md`. Only for public profiles. The site rate-limits fast (429), so always go through the cached `getShowcases()` |
 | Profile page CSS values | Steam's `profilev2.css`, `shared_global.css` | Ronin okayed reading them (21 Nov) for exact numbers; don't commit the files. Motiva Sans is licensed: never self-host it |
 
-First step on the data side: write a small script that calls each endpoint for Ronin's own profile and saves the raw JSON to `/reference/api/` so the real data shape is known before any types are written. Done: see `reference/api/FINDINGS.md`.
+Raw endpoint output and findings: `reference/api/FINDINGS.md`.
 
 ## Architecture sketch
 
@@ -55,12 +55,6 @@ First step on the data side: write a small script that calls each endpoint for R
 - `src/components/ItemBrowser/`: Popular / New / By game, vibe chips from store tags, Animated/Still for backgrounds, click a game name to see its items, click to apply, buy link.
 - `src/components/ArtworkWorkflow/` + `src/lib/artwork/`: artwork that lines up with the background (plan: `reference/ARTWORK_WORKFLOW.md`). Adds its own Artwork showcase to the preview (replacing the profile's), cuts the background pieces behind each slot in the browser (plus, for animated backgrounds, one-loop GIFs squeezed under the upload limit in `gifExport.ts`), zips them with a guide image, layout.json and the upload guide, and previews finished art dropped back in. Slot numbers live only in `layouts.ts`.
 - `/reference/`: Steam screenshots of real profiles at 100% zoom and raw API JSON. This is the source of truth for pixel matching.
-
-## Schedule
-
-- **Sat 21 Nov (setup):** Node.js, Steam API key, Vercel account, scaffold, blank page live on Vercel, raw API JSON captured.
-- **Sat 28 Nov:** profile fetch, header rendering pixel-matched to the reference shots.
-- **Sun 29 Nov:** catalogue browser, live preview, buy links, custom art upload. Wrap up with something usable by 6pm.
 
 ## Progress tracking
 
