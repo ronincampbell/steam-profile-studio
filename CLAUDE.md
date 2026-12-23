@@ -1,15 +1,17 @@
 # steam-profile-studio
 
+@AGENTS.md
+
 A web app where you paste a Steam profile and preview it with different Steam Points Shop items (backgrounds, avatar frames, animated avatars, profile themes) or your own custom artwork, with links to buy each item in the Points Shop.
 
-Owner: Ronin (Melbourne, AUD, metric). If you're about to guess at something that matters (a design choice, an API behaviour, scope), ask Ronin first.
+Owner: Ronin (Melbourne, AUD, metric). Don't guess at API behaviour: test it or look in `/reference`. Ask Ronin before changing a decision below, adding a feature that wasn't asked for, or doing anything hard to undo. For smaller choices, pick a sensible option and say what you picked.
 
 ## Decisions (locked 21 Nov 2026)
 
 - **Stack:** Next.js (App Router) + TypeScript, deployed on Vercel from GitHub (`steam-profile-studio`).
 - **Profile input:** paste a profile URL, vanity name or 64-bit SteamID. No Steam sign-in.
 - **MVP item types:** profile backgrounds (static and animated), avatar frames, animated avatars, profile themes.
-- **Stretch goal:** profile showcases. They aren't in the Web API, so they need the public profile HTML scraped and each showcase type rebuilt by hand.
+- **Showcases:** built. They aren't in the Web API, so they're read from the public profile HTML and each type is rebuilt by hand.
 - **Fidelity:** pixel-perfect against Steam's real profile page. Build by measuring against reference screenshots in `/reference`, not from memory.
 - **Custom art:** preview-only. Use in-browser object URLs. Nothing is uploaded or stored.
 - **Audience:** public shareable link, so:
@@ -20,9 +22,9 @@ Owner: Ronin (Melbourne, AUD, metric). If you're about to guess at something tha
 
 ## MVP "done" definition
 
-Paste a public profile → it renders like Steam's profile header (name, avatar, level, background, frame, theme) → browse Points Shop items → click one and see it applied live → each item has a working "Buy in Points Shop" link → upload your own image into the background/avatar slot.
+Paste a public profile → it renders like Steam's profile header (name, avatar, level, background, frame, theme) → browse Points Shop items → click one and see it applied live → each item has a working "Buy in Points Shop" link → upload your own avatar, or your own pictures into the Artwork showcase. No custom background upload: Steam doesn't allow one.
 
-## Data sources (verify each before building on it)
+## Data sources (in use since Nov 2026; re-check one only if it stops working)
 
 | Need | Source | Notes |
 |---|---|---|
@@ -35,16 +37,17 @@ Paste a public profile → it renders like Steam's profile header (name, avatar,
 | Browsing (Popular, animated/still, adult filter, game tags, owned games) | `QueryRewardItems` `sort=2&sort_descending=false` (Popular), `filters[0]=1`/`2` (animated/still), `excluded_content_descriptors` 3+4 (adult-only, as Steam does); `IStoreBrowseService/GetItems` (game names, store tags, capsules, no key); `IStoreService/GetTagList`; `IPlayerService/GetOwnedGames` (key) | verified 22 Nov from Steam's Points Shop JS. No include-by-tag filter, so `src/lib/steam/catalogue.ts` keeps each type's whole list in memory for a day and filters there; still backgrounds (~59k) page straight from Steam |
 | Buy links | `https://store.steampowered.com/points/shop/app/<appid>` | verified 21 Nov: **no per-item link exists**; this game page lists the item and the user clicks it. `pointsShopAppUrl()` |
 | Image/video URLs | `https://shared.fastly.steamstatic.com/community_assets/images/` | verified 21 Nov: catalogue → `items/<appid>/<file>`, equipped → `<path>`. `assetUrl()`, `catalogueAssetUrl()`. Old `cdn.*/steamcommunity/public/images` paths 404 |
-| Showcases (stretch) | public profile HTML (`steamcommunity.com/profiles/<id>/?l=english`); `GetProfileCustomization` only gives type numbers and order | verified 21 Nov, see `reference/html/SHOWCASES.md`. Only for public profiles. The site rate-limits fast (429), so always go through the cached `getShowcases()` |
+| Showcases | public profile HTML (`steamcommunity.com/profiles/<id>/?l=english`); `GetProfileCustomization` only gives type numbers and order | verified 21 Nov, see `reference/html/SHOWCASES.md`. Only for public profiles. The site rate-limits fast (429), so always go through the cached `getShowcases()` |
 | Profile page CSS values | Steam's `profilev2.css`, `shared_global.css` | Ronin okayed reading them (21 Nov) for exact numbers; don't commit the files. Motiva Sans is licensed: never self-host it |
 
-First step on the data side: write a small script that calls each endpoint for Ronin's own profile and saves the raw JSON to `/reference/api/` so the real data shape is known before any types are written. Done: see `reference/api/FINDINGS.md`.
+Raw endpoint output and findings: `reference/api/FINDINGS.md`.
 
 ## Architecture sketch
 
 - `src/app/api/profile/route.ts`: parse the input, resolve the SteamID, fetch summary, level and equipped items, return one normalised object. Cached.
 - `src/app/api/profile/showcases/route.ts`: `?id=<steamid64>`, the parsed showcases, the header's profile summary (bio, cleaned by `sanitizeNotes`) and right-hand column (`sidebar`: status, awards, badges, counts, groups, top friends, plus the header's favourite badge) from the public profile page (`src/lib/steam/showcases/`). Separate so the header never waits on it. Cached. Friends show with real names and avatars, as on Steam (Ronin's call, 21 Nov: no hide toggle).
 - `src/app/api/items/route.ts`: one page of Points Shop items by type, Popular or New, with vibe/game/search filters and each item's game name. `src/app/api/items/games/route.ts`: the same grouped by game, the loaded profile's games first. Both cached; logic in `src/lib/steam/catalogue.ts` and `browse.ts`.
+- `src/app/api/bundle/route.ts`: the background, mini background, frame and avatar inside a profile theme bundle. Cached for about a day.
 - `src/lib/steam/`: typed fetch helpers, one per endpoint, plus input parsing (`/id/<vanity>`, `/profiles/<steamid64>`, a bare 17-digit ID, a bare vanity name).
 - `src/components/ProfilePreview/`: layered render, from the bottom up:
   1. page/theme colours
@@ -56,15 +59,9 @@ First step on the data side: write a small script that calls each endpoint for R
 - `src/components/ArtworkWorkflow/` + `src/lib/artwork/`: artwork that lines up with the background (plan: `reference/ARTWORK_WORKFLOW.md`). Adds its own Artwork showcase to the preview (replacing the profile's), cuts the background pieces behind each slot in the browser (plus, for animated backgrounds, one-loop GIFs squeezed under the upload limit in `gifExport.ts`), zips them with a guide image, layout.json and the upload guide, and previews finished art dropped back in. Slot numbers live only in `layouts.ts`.
 - `/reference/`: Steam screenshots of real profiles at 100% zoom and raw API JSON. This is the source of truth for pixel matching.
 
-## Schedule
-
-- **Sat 21 Nov (setup):** Node.js, Steam API key, Vercel account, scaffold, blank page live on Vercel, raw API JSON captured.
-- **Sat 28 Nov:** profile fetch, header rendering pixel-matched to the reference shots.
-- **Sun 29 Nov:** catalogue browser, live preview, buy links, custom art upload. Wrap up with something usable by 6pm.
-
 ## Progress tracking
 
 Ronin's Notion page "Steam profile customiser" (Home / Projects) is how his assistant Muse checks on this build. At the end of every session:
 
-- If Notion is connected: re-fetch the page, then **append** a dated line to the Progress log (what was built, what's working, what's next, blockers). Never edit or delete earlier lines. Update **Next step**, add repo and Vercel links once they exist, and set Status to Done only when the MVP definition above works end to end.
+- If Notion is connected: re-fetch the page, then **append** a dated line to the Progress log (what was built, what's working, what's next, blockers). Never edit or delete earlier lines. Update **Next step**. The MVP has shipped and Status is Done, so leave Status alone unless Ronin asks.
 - If Notion isn't connected: give Ronin that line at the end of the session so he can paste it in.
